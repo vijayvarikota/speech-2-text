@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>POC 1: Record audio</title>
+</head>
+<body>
+  <h1>POC 1: Record audio</h1>
+
+  <p>Press Record, read these sentences aloud, then press Stop.</p>
+  <blockquote>
+    The birch canoe slid on the smooth planks.<br>
+    Glue the sheet to the dark blue background.<br>
+    It's easy to tell the depth of a well.
+  </blockquote>
+
+  <button id="record">Record</button>
+  <button id="stop" disabled>Stop</button>
+
+  <pre id="info"></pre>
+  <audio id="player" controls hidden></audio>
+  <p><a id="download" hidden>Download WAV</a></p>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    let recorder;
+
+    // A WAV file is a 44-byte header followed by 16-bit samples, with channels interleaved.
+    function encodeWav(channels, sampleRate) {
+      const blockSize = channels.length * 2;
+      const dataSize = channels[0].length * blockSize;
+      const view = new DataView(new ArrayBuffer(44 + dataSize));
+      const text = (at, value) =>
+        [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
+
+      // The final "true" in each call means little-endian, which WAV requires.
+      text(0, "RIFF");
+      view.setUint32(4, 36 + dataSize, true);
+      text(8, "WAVE");
+      text(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // 1 = PCM, uncompressed
+      view.setUint16(22, channels.length, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * blockSize, true);
+      view.setUint16(32, blockSize, true);
+      view.setUint16(34, 16, true);
+      text(36, "data");
+      view.setUint32(40, dataSize, true);
+
+      let at = 44;
+      for (let i = 0; i < channels[0].length; i++) {
+        for (const channel of channels) {
+          // Decoded samples are decimals from -1 to 1. Scale them to 16-bit integers.
+          const value = Math.max(-1, Math.min(1, channel[i]));
+          view.setInt16(at, Math.round(value * (value < 0 ? 32768 : 32767)), true);
+          at += 2;
+        }
+      }
+      return new Blob([view], { type: "audio/wav" });
+    }
+
+    // Decodes the compressed recording. The audio context resamples to its own rate,
+    // so ask for the microphone's rate when the browser reports it.
+    async function toWav(blob, sampleRate) {
+      const context = new AudioContext(sampleRate ? { sampleRate } : {});
+      try {
+        const audio = await context.decodeAudioData(await blob.arrayBuffer());
+        const channels = Array.from({ length: audio.numberOfChannels }, (_, i) =>
+          audio.getChannelData(i));
+        return { wav: encodeWav(channels, audio.sampleRate), audio };
+      } finally {
+        await context.close();
+      }
+    }
+
+    el("record").onclick = async () => {
+      el("record").disabled = true;
+      el("info").textContent = "Waiting for the microphone...";
+
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (error) {
+        el("info").textContent = `Could not open the microphone: ${error.message}`;
+        el("record").disabled = false;
+        return;
+      }
+
+      // What the microphone delivers, before the recorder compresses it.
+      const settings = stream.getAudioTracks()[0].getSettings();
+      const chunks = [];
+      const startedAt = performance.now();
+
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (event) => chunks.push(event.data);
+      recorder.onstop = async () => {
+        // Releases the microphone, so the browser's recording indicator turns off.
+        stream.getTracks().forEach((track) => track.stop());
+
+        const blob = new Blob(chunks, { type: recorder.mimeType });
+        const seconds = (performance.now() - startedAt) / 1000;
+
+        const report = [
+          `recorded format:    ${blob.type}`,
+          `recorded size:      ${blob.size} bytes`,
+          `duration (approx):  ${seconds.toFixed(1)} s`,
+          `sample rate:        ${settings.sampleRate ?? "not reported"}`,
+          `channels:           ${settings.channelCount ?? "not reported"}`,
+          `echo cancellation:  ${settings.echoCancellation ?? "not reported"}`,
+          `noise suppression:  ${settings.noiseSuppression ?? "not reported"}`,
+          `auto gain control:  ${settings.autoGainControl ?? "not reported"}`,
+        ];
+        el("info").textContent = report.join("\n");
+
+        try {
+          const { wav, audio } = await toWav(blob, settings.sampleRate);
+          report.push(
+            "",
+            `WAV size:           ${wav.size} bytes`,
+            `WAV sample rate:    ${audio.sampleRate}`,
+            `WAV channels:       ${audio.numberOfChannels}`,
+          );
+          el("info").textContent = report.join("\n");
+
+          const url = URL.createObjectURL(wav);
+          el("player").src = url;
+          el("player").hidden = false;
+          el("download").href = url;
+          el("download").download = "recording.wav";
+          el("download").hidden = false;
+        } catch (error) {
+          report.push("", `Could not convert to WAV: ${error.message}`);
+          el("info").textContent = report.join("\n");
+        }
+        el("record").disabled = false;
+      };
+
+      // Hide the previous take, so it cannot be downloaded by mistake.
+      el("player").hidden = true;
+      el("download").hidden = true;
+      recorder.start();
+      el("info").textContent = "Recording...";
+      el("stop").disabled = false;
+    };
+
+    el("stop").onclick = () => {
+      el("stop").disabled = true;
+      recorder.stop();
+    };
+  </script>
+</body>
+</html>
