@@ -6,6 +6,130 @@ byte of the file to the last. Box heights are not to scale.
 A **sample** is one measurement of air pressure. **Metadata** is information about the audio,
 such as the sample rate.
 
+## From sound to file
+
+```
+sound            air pressure vibrating
+  |
+microphone       turns vibration into a changing voltage (still continuous)
+  |
+converter        measures the voltage at equal intervals  <- sample rate (8,000 per second)
+(ADC)            rounds each measurement to a number      <- bit depth (16 bits)
+  |
+samples          -47, -112, 5, 62, ...
+  |
+file             header (sample rate, channels, bit depth) + samples
+```
+
+ADC means analog-to-digital converter.
+
+**Sample rate** is the number of measurements per second. It is not the number of vibrations.
+**Frequency** is the number of vibrations per second, a property of the sound. A 440 Hz tone
+recorded at 8,000 Hz gets about 18 measurements per vibration (8,000 / 440).
+
+Source: [Sampling](https://en.wikipedia.org/wiki/Sampling_(signal_processing))
+
+## Why the sample rate limits the frequency
+
+### Hz, cycle and period
+
+- **Hz** means "per second".
+- A **cycle** is one full vibration: up, down, and back to the start.
+- The **period** is the time one cycle takes: 1 / frequency.
+
+### The rule
+
+To capture a wave, there must be **more than two measurements per cycle**. Said another way,
+the gap between measurements must be shorter than half the period.
+
+```
+measurements per cycle = sample rate / frequency      must be more than 2
+frequency              < sample rate / 2
+```
+
+At 8,000 Hz the gap between measurements is 0.125 ms:
+
+| Tone | Period | Half period | Measurements per cycle | Result |
+|---|---|---|---|---|
+| 1,000 Hz | 1 ms | 0.5 ms | 8 | captured |
+| 4,000 Hz | 0.25 ms | 0.125 ms | 2 | the limit |
+| 6,000 Hz | 0.167 ms | 0.083 ms | 1.33 | wrong |
+
+### Pictures
+
+Each picture covers the same 1 ms, measured at 8,000 Hz.
+`.` is the real wave, `O` is a measurement, `^` is a clock tick.
+
+**1,000 Hz: captured.** The measurements trace the shape.
+
+```
+O.....                                                     .....O
+      ..O..                                           ..O..
+           ....                                   ....
+               .O.                             .O.
+                  ....                     ....
+                      ..O..           ..O..
+                           .....O.....
+^       ^       ^       ^       ^       ^       ^       ^       ^
+```
+
+**4,000 Hz: the limit.** These measurements hit the peaks and dips. If every tick came a quarter
+of a cycle later, all of them would read zero, which looks like silence.
+
+```
+O.             .O.             .O.             .O.             .O
+  .           .   .           .   .           .   .           .
+   .         .     .         .     .         .     .         .
+    .       .       .       .       .       .       .       .
+     .     .         .     .         .     .         .     .
+      .   .           .   .           .   .           .   .
+       .O.             .O.             .O.             .O.
+^       ^       ^       ^       ^       ^       ^       ^       ^
+```
+
+**6,000 Hz: wrong.** The `~` line is a 2,000 Hz wave. Every measurement sits on both waves.
+Only the measurements are saved, so the recording plays back as 2,000 Hz.
+
+```
+O~~       ..         ..       ~~O~~       ..         ..       ~~O
+ . ~~~   .  .       .  .   ~~~ . . ~~~   .  .       .  .   ~~~ .
+  .   ~~     .     .     ~~   .   .   ~~     .     .     ~~   .
+        O               O               O               O
+   .     ~~   .   .   ~~     .     .     ~~   .   .   ~~     .
+    .  .   ~~~ . . ~~~   .  .       .  .   ~~~ . . ~~~   .  .
+     ..       ~~O~~       ..         ..       ~~O~~       ..
+^       ^       ^       ^       ^       ^       ^       ^       ^
+```
+
+### Aliasing
+
+A tone that is too high showing up as a lower one is called **aliasing**. Frequencies above half
+the sample rate fold back below it by the same distance:
+
+```
+real tone:     3000      3500      4000      4500      5000 Hz
+                                    |  <- fold line
+recorded as:   3000      3500      4000      3500      3000 Hz
+```
+
+Once recorded, the false tone cannot be told apart from a real one. So high frequencies are
+filtered out **before** measuring.
+
+### Period and wavelength
+
+Period is the length of one cycle in **time**. **Wavelength** is its length in **distance**:
+
+```
+wavelength = speed of sound / frequency
+1,000 Hz  ->  343 m/s / 1,000 = about 0.34 m
+```
+
+A microphone measures at one spot, so audio processing works with time.
+
+Sources: [Nyquist-Shannon sampling theorem](https://en.wikipedia.org/wiki/Nyquist%E2%80%93Shannon_sampling_theorem),
+[Aliasing](https://en.wikipedia.org/wiki/Aliasing),
+[Speed of sound](https://en.wikipedia.org/wiki/Speed_of_sound)
+
 ## WAV
 
 Example: `samples/7_george_0.wav` (10,306 bytes). To see its first bytes, run this from the repo root:
