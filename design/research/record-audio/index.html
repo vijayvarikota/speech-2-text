@@ -20,10 +20,13 @@
   <pre id="info"></pre>
   <audio id="player" controls hidden></audio>
   <p><a id="download" hidden>Download WAV</a></p>
+  <button id="save" hidden>Save</button>
+  <p id="saved"></p>
 
   <script>
     const el = (id) => document.getElementById(id);
     let recorder;
+    let lastWav;
 
     // A WAV file is a 44-byte header followed by 16-bit samples, with channels interleaved.
     function encodeWav(channels, sampleRate) {
@@ -129,6 +132,8 @@
           el("download").href = url;
           el("download").download = "recording.wav";
           el("download").hidden = false;
+          lastWav = wav;
+          el("save").hidden = false;
         } catch (error) {
           report.push("", `Could not convert to WAV: ${error.message}`);
           el("info").textContent = report.join("\n");
@@ -139,9 +144,26 @@
       // Hide the previous take, so it cannot be downloaded by mistake.
       el("player").hidden = true;
       el("download").hidden = true;
+      el("save").hidden = true;
+      el("saved").textContent = "";
       recorder.start();
       el("info").textContent = "Recording...";
       el("stop").disabled = false;
+    };
+
+    // Needs save-recordings/server.py. A plain file server rejects the upload.
+    el("save").onclick = async () => {
+      try {
+        const response = await fetch("/recordings", {
+          method: "POST",
+          headers: { "Content-Type": "audio/wav" },
+          body: lastWav,
+        });
+        if (!response.ok) throw new Error(`server answered ${response.status}`);
+        el("saved").textContent = `Saved to ${await response.text()}`;
+      } catch (error) {
+        el("saved").textContent = `Could not save: ${error.message}`;
+      }
     };
 
     el("stop").onclick = () => {
