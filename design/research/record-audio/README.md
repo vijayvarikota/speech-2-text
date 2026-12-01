@@ -52,8 +52,8 @@ One recording on a Mac, 2026-11-30. Browser: not noted.
 
 ## Decision
 
-Proposed, not yet agreed:
+- The page converts recordings to WAV before download.
+- The service still checks each file's sample rate and converts it to what the model needs.
+- Echo cancellation stays as the browser sets it until transcription can be measured.
 
-- The service decodes uploads before processing them, and does not assume one format.
-- It reads the sample rate from each file and converts it to what the model needs.
-- Whether to turn off echo cancellation is left open until transcription can be measured.
+Not tested: the WAV conversion in browsers other than Chrome.
